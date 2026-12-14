@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import java.util.concurrent.TimeUnit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -62,7 +63,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val API_URL = "https://hrs-think-isp-varying.trycloudflare.com/analyze"
+private val API_URL = BuildConfig.RESORT_API_URL
+private val httpClient = OkHttpClient.Builder()
+    .connectTimeout(20, TimeUnit.SECONDS)
+    .writeTimeout(30, TimeUnit.SECONDS)
+    .readTimeout(90, TimeUnit.SECONDS)
+    .callTimeout(120, TimeUnit.SECONDS)
+    .build()
 
 private val Background = Color(0xFF0B110D)
 private val SurfaceColor = Color(0xFF151F18)
@@ -155,7 +162,7 @@ private fun analyzeImage(file: File, onResult: (String, Double) -> Unit, onError
                 .addFormDataPart("image", file.name, file.asRequestBody("image/jpeg".toMediaTypeOrNull()))
                 .build()
             val request = Request.Builder().url(API_URL).post(body).build()
-            val response = OkHttpClient().newCall(request).execute()
+            val response = httpClient.newCall(request).execute()
             val responseText = response.use {
                 if (!it.isSuccessful) throw Exception("Server error: ${it.code}")
                 it.body?.string() ?: throw Exception("Empty server response")
