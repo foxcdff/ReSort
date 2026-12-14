@@ -1,155 +1,198 @@
 # ReSort ♻️
 
-**AI-powered waste classification and recycling companion**
+**Scan before you throw. AI-assisted waste sorting, right where the decision happens.**
 
-ReSort is an Android application that helps people identify everyday waste and make more informed recycling decisions. Take a photo or choose one from the gallery, and the app sends it to an AI-powered backend that predicts its material category and confidence score.
+ReSort is a hackathon prototype that helps people identify common waste materials and make a more informed sorting decision. A user opens the mobile website (for example, from a QR code placed beside a recycling station), takes or uploads a photo, and receives a predicted material category, model confidence, and basic sorting guidance.
 
-> Built for **Arbiter Hacks V1 — Rethinking Waste**.
+Built for **Arbiter Hacks V1 — Rethinking Waste**.
 
-## Features
+## The problem
 
-- **AI waste recognition** — image classification with a trained MobileNetV2 model.
-- **Camera scanner** — capture an item directly in the Android app.
-- **Gallery scanning** — analyze an existing image.
-- **Recycling guidance** — practical sorting information for recognized materials.
-- **Scan history** — revisit previous results and their image previews.
-- **Personal statistics** — view total scans and material distribution.
-- **Recycling locations** — search for nearby recycling points using Google Maps.
+People often have to decide how to sort an item at the exact moment they are about to throw it away. Uncertainty about materials and recycling rules can lead to recyclable items being discarded or the wrong items contaminating a recycling stream.
+
+ReSort aims to make that decision easier by putting simple image-based guidance close to the bin. The intended experience is: **scan a QR code, photograph the item, get a category, check the local rules, and sort it.**
+
+## What the prototype does
+
+- Mobile-first website: open it in a phone browser; no app installation is required.
+- Image input: take a photo or choose an image from the gallery.
+- AI classification: predicts one of six waste categories.
+- Sorting guidance: shows a short recommendation for the predicted category.
+- Android companion app: includes camera/gallery scanning and a local scan history.
+- Shared backend: the website and Android app use the same FastAPI image-analysis endpoint.
+
+The QR-based station entry point is the intended deployment flow. The current prototype website can be opened directly; station-specific QR provisioning and bin-rule configuration are future work.
 
 ## Supported categories
 
-| Category | Examples |
+| Model class | Typical examples |
 |---|---|
 | Cardboard | Boxes and cardboard packaging |
-| Glass | Bottles and glass containers |
-| Metal | Cans and metal objects |
+| Glass | Glass bottles and containers |
+| Metal | Cans and other metal packaging |
 | Paper | Paper products |
 | Plastic | Plastic bottles and packaging |
-| Trash | General / non-recyclable waste |
+| Trash | General waste / items outside the other classes |
 
-The classifier currently predicts one of these six classes. Its output is an image-based prediction, not a guarantee that an item is accepted by a particular local recycling facility.
+The model predicts a material category; it does **not** determine whether a particular item is accepted by every local recycling program. Actual bin assignments differ by location. Always follow the rules posted at the collection point.
 
-## Model
-
-The image classifier is based on **MobileNetV2** and was trained using the **TrashNet** dataset.
-
-- Input size: 224 × 224 pixels
-- Classes: 6
-- Validation accuracy: **85.74%**
-
-Validation accuracy is a result on the validation split; real-world performance can vary with lighting, camera quality, backgrounds, and objects that differ from the training data.
-
-## Architecture
+## How it works
 
 ```text
-Android app (Kotlin + Jetpack Compose)
-             |
-             | HTTPS image upload
-             v
-       FastAPI backend
-             |
-             v
-   Image preprocessing (Pillow)
-             |
-             v
-   MobileNetV2 (TensorFlow/Keras)
-             |
-             v
-  Category + confidence response
-             |
-             v
-      Android result UI
+Mobile website (phone browser)       Android app
+             |                            |
+             +---------- image ------------+
+                          |
+                          v
+                   FastAPI backend
+                     POST /analyze
+                          |
+                          v
+                 Pillow image handling
+                    RGB, 224 x 224
+                          |
+                          v
+              Python classifier wrapper
+                          |
+                          v
+              TensorFlow Lite C++ engine
+                          |
+                          v
+                 ReSort TFLite model
+                          |
+                          v
+             category + confidence score
+                          |
+               +----------+----------+
+               |                     |
+          Website result        Android result
+          and sorting tip       and local history
 ```
 
-### Technology stack
+The deployed inference path uses a TensorFlow Lite model and a small C++ runner. The Python backend preprocesses the uploaded image and passes its pixel data to that runner. The model includes its own rescaling layer, so the classifier sends RGB pixel values as float32 without dividing them by 255.
 
-**Android**
-- Kotlin
-- Jetpack Compose
-- CameraX
-- OkHttp
-- Coil
+## Technology
 
-**Backend and machine learning**
-- Python
-- FastAPI
-- TensorFlow / Keras
-- Pillow
-- NumPy
+- **Android:** Kotlin, Jetpack Compose, CameraX, OkHttp, Coil
+- **Website:** HTML, CSS, JavaScript
+- **API:** Python, FastAPI, Uvicorn
+- **Inference:** TensorFlow Lite, C++, NumPy, Pillow
+- **Deployment prototype:** Raspberry Pi 3B (32-bit ARM) and Cloudflare Quick Tunnel
 
-## Repository structure
-
-The intended repository layout is:
+## Repository layout
 
 ```text
 ReSort/
-├── app/                    # Android application
+├── app/                              # Android application
 ├── backend/
-│   ├── main.py             # FastAPI endpoints
-│   ├── classifier.py       # Model inference
-│   ├── classes.json        # Class labels
+│   ├── classifier.py                 # Python wrapper for TFLite C++ runner
+│   ├── main.py                       # Backend-only API version
+│   ├── requirements.txt              # Python runtime dependencies
+│   ├── resort_engine.cpp             # C++ TensorFlow Lite runner source
+│   ├── resort_engine                 # Built Linux ARM executable
 │   └── models/
-│       └── resort_model.keras
-├── README.md
-└── .gitignore
+│       ├── classes.json              # Runtime class labels
+│       ├── resort_model.tflite       # Runtime inference model
+│       └── resort_model.keras        # Keras source model
+├── website/
+│   └── ReSort_Mobile_Website/        # Mobile-first web client
+├── main.py                           # API serving the website and /analyze
+└── README.md
 ```
 
-The repository is being prepared. Paths and files may change as the project is finalized.
+The root-level `main.py` is the application entry point used to serve the website and API together. It imports the classifier from `backend/classifier.py`.
 
-## Run the backend locally
+## Run the server on Raspberry Pi
 
-1. Install Python 3.10 or newer.
-2. Open a terminal in the `backend/` directory.
-3. Create and activate a virtual environment:
+The checked-in `resort_engine` executable is built for Linux ARM and is intended for the Raspberry Pi deployment. It is **not** a Windows executable.
 
-   ```bash
-   py -m venv .venv
-   .venv\\Scripts\\activate
-   ```
+### 1. Install system packages
 
-4. Install the backend dependencies (the `requirements.txt` file will be included with the backend):
+On Raspberry Pi OS, install a C++ compiler, Python virtual-environment support, and the TensorFlow Lite development library:
 
-   ```bash
-   py -m pip install -r requirements.txt
-   ```
+```bash
+sudo apt update
+sudo apt install -y g++ python3-venv libtensorflow-lite-dev
+```
 
-5. Ensure the trained model exists at `backend/models/resort_model.keras` and `classes.json` is in the backend directory.
-6. Start the API:
+### 2. Clone the repository and install Python dependencies
 
-   ```bash
-   py -m uvicorn main:app --host 0.0.0.0 --port 8000
-   ```
+```bash
+git clone https://github.com/foxcdff/ReSort.git
+cd ReSort
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements.txt
+```
 
-7. Open the interactive API documentation at [http://localhost:8000/docs](http://localhost:8000/docs).
+### 3. Build the inference runner
 
-The Android app must be configured with the reachable backend `/analyze` endpoint. Do not commit private credentials, local machine paths, or temporary tunnel URLs.
+```bash
+cd backend
+g++ -O3 -std=c++17 resort_engine.cpp -o resort_engine -ltensorflow-lite
+cd ..
+```
 
-## Waste problem and intended impact
+### 4. Start the application
 
-Incorrect sorting can contaminate recyclable material and make recovery more difficult. ReSort aims to reduce the knowledge barrier at the moment someone needs to decide how to sort an item: identify the material, show a clear category, and provide practical guidance.
+Run this command from the repository root:
 
-Potential impact will be evaluated through:
-- number of completed scans;
-- distribution of predicted material categories;
-- repeat usage and engagement;
-- user feedback on whether the guidance helped them sort correctly.
+```bash
+python -m uvicorn main:app --host 0.0.0.0 --port 8000
+```
 
-Scan counts alone do not prove that waste was recycled. A future version could measure verified recycling outcomes through partnerships with local collection points or user-confirmed drop-offs.
+Then open `http://<raspberry-pi-ip>:8000` on a device connected to the same network. Check the API with:
+
+- `GET /health` — server health
+- `POST /analyze` — image classification; send an image as multipart form field `image`
+
+The backend accepts JPEG, PNG, and WEBP images up to 10 MB.
+
+### Public demo access
+
+The current prototype has been exposed through a Cloudflare Quick Tunnel. Quick Tunnel addresses are temporary and can change when the tunnel restarts. A stable public URL requires a persistent tunnel or a hosted deployment. Do not treat a temporary tunnel URL as a permanent project endpoint.
+
+## Android app configuration
+
+The Android app reads its API endpoint from the Gradle `RESORT_API_URL` build configuration field. Set the property in the local, untracked `local.properties` file:
+
+```properties
+RESORT_API_URL=https://YOUR_PUBLIC_HOST/analyze
+```
+
+Use a reachable server address ending in `/analyze`. The repository's `.gitignore` excludes `local.properties`; do not commit machine-specific configuration or temporary private endpoints.
+
+## Waste impact and how to measure it
+
+ReSort is designed to reduce uncertainty at the point of disposal. The prototype can help measure engagement and the kinds of items people ask about, but a scan or a model prediction alone does not prove that an item was recycled.
+
+A pilot at a collection point could track:
+
+1. QR visits and completed scans.
+2. Counts of predicted categories and low-confidence results.
+3. User feedback on whether the recommendation was useful.
+4. A before-and-after contamination audit of collected recycling.
+5. Verified mass diverted to recycling, but only where actual weighing or collection data is available.
+
+These measurements would help evaluate whether the guidance improves sorting behaviour rather than relying on scan counts alone.
+
+## Current limitations
+
+- The model has six broad classes; it does not identify every material, composite, or hazardous item.
+- Predictions can be wrong, especially for unusual objects, poor lighting, cluttered backgrounds, or images unlike the training data.
+- Sorting advice is generic. The prototype does not yet map each category to the exact compartments at a specific station.
+- The QR-based station workflow and station-specific recycling rules are planned extensions, not a claim of a fully deployed network.
+- The current public demo depends on the Raspberry Pi and its temporary tunnel remaining online.
 
 ## Roadmap
 
-- [ ] Expand the dataset with more diverse real-world images.
-- [ ] Improve robustness across lighting, backgrounds, and camera conditions.
-- [ ] Add more detailed material subcategories.
-- [ ] Integrate verified local recycling facility data.
-- [ ] Add multilingual guidance.
-- [ ] Track user-confirmed recycling outcomes.
-- [ ] Deploy the backend to a stable public hosting platform.
-
-## Project status
-
-This is a hackathon prototype. Predictions and recycling guidance are intended to support everyday decisions and should be checked against local recycling rules.
+- Configure station-specific rules and map model classes to the actual bins at each location.
+- Add confidence thresholds and a clear “not sure” path.
+- Test with varied real-world photos and conduct a field pilot.
+- Add privacy-conscious, aggregate scan analytics and user feedback.
+- Move from a temporary tunnel to stable hosting.
+- Expand language support and material coverage.
 
 ---
 
-**ReSort — Give waste another life.**
+**ReSort — Small actions. Cleaner future.**
